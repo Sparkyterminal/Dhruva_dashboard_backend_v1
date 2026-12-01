@@ -759,8 +759,14 @@ exports.deleteWorkbook = async (req, res) => {
  * Convenience: GET /client-leads/excel
  */
 exports.getClientLeadsExcel = async (req, res) => {
-  req.query.module = 'client-leads';
-  req.query.key = 'default';
+  // Express 5: req.query is a getter that re-parses the URL on every read, so assigning to it
+  // is lost. Shadow it with a plain own property instead.
+  Object.defineProperty(req, 'query', {
+    value: { ...req.query, module: 'client-leads', key: 'default' },
+    writable: true,
+    configurable: true,
+    enumerable: true,
+  });
   return exports.getWorkbook(req, res);
 };
 
