@@ -29,7 +29,10 @@
                 "s3:GetObject",
                 "s3:DeleteObject"
               ],
-              "Resource": "arn:aws:s3:::dashboard-dev-expense-bills-661296494264/everyday-expenses/*"
+              "Resource": [
+                "arn:aws:s3:::dashboard-dev-expense-bills-661296494264/everyday-expenses/*",
+                "arn:aws:s3:::dashboard-dev-expense-bills-661296494264/hotels/*"
+              ]
             },
             {
               "Effect": "Allow",
@@ -39,7 +42,10 @@
               "Resource": "arn:aws:s3:::dashboard-dev-expense-bills-661296494264",
               "Condition": {
                 "StringLike": {
-                  "s3:prefix": "everyday-expenses/*"
+                  "s3:prefix": [
+                    "everyday-expenses/*",
+                    "hotels/*"
+                  ]
                 }
               }
             }
@@ -230,7 +236,7 @@
                 "S3Bucket": {
                   "Ref": "ServerlessDeploymentBucket"
                 },
-                "S3Key": "serverless/dashboard/dev/1795259215188-2026-11-21T11:06:55.188Z/api.zip"
+                "S3Key": "serverless/dashboard/dev/1796119341028-2026-12-01T10:02:21.028Z/api.zip"
               },
               "Handler": "handler.handler",
               "Runtime": "nodejs18.x",
@@ -257,14 +263,14 @@
               "ApiLogGroup"
             ]
           },
-          "ApiLambdaVersioncJ8F6I89MzeTjCa1nUu0MYUJdX1VZh5QNxWou4fyx8s": {
+          "ApiLambdaVersion9eQv0FWnKPDRMUG7JN3AuyKRizTKFHZPnImRasq9jBw": {
             "Type": "AWS::Lambda::Version",
             "DeletionPolicy": "Retain",
             "Properties": {
               "FunctionName": {
                 "Ref": "ApiLambdaFunction"
               },
-              "CodeSha256": "JiAxJNAHUag0WAmxhdwc0vr2pNJCOnUxa0LsVm8TKj8="
+              "CodeSha256": "qWjy/82Lvt9wuLkg95TQRvtlB6CH1KYH9xqhUGeJNq8="
             }
           },
           "HttpApi": {
@@ -478,7 +484,7 @@
           "ApiLambdaFunctionQualifiedArn": {
             "Description": "Current Lambda function version",
             "Value": {
-              "Ref": "ApiLambdaVersioncJ8F6I89MzeTjCa1nUu0MYUJdX1VZh5QNxWou4fyx8s"
+              "Ref": "ApiLambdaVersion9eQv0FWnKPDRMUG7JN3AuyKRizTKFHZPnImRasq9jBw"
             },
             "Export": {
               "Name": "sls-dashboard-dev-ApiLambdaFunctionQualifiedArn"
@@ -640,7 +646,7 @@
         "timeout": 29,
         "runtime": "nodejs18.x",
         "vpc": {},
-        "versionLogicalId": "ApiLambdaVersioncJ8F6I89MzeTjCa1nUu0MYUJdX1VZh5QNxWou4fyx8s"
+        "versionLogicalId": "ApiLambdaVersion9eQv0FWnKPDRMUG7JN3AuyKRizTKFHZPnImRasq9jBw"
       }
     },
     "resources": {
@@ -751,7 +757,7 @@
           "!PAYLOAD_EXAMPLES.md"
         ],
         "artifactsS3KeyDirname": "serverless/dashboard/dev/code-artifacts",
-        "artifactDirectoryName": "serverless/dashboard/dev/1795259215188-2026-11-21T11:06:55.188Z"
+        "artifactDirectoryName": "serverless/dashboard/dev/1796119341028-2026-12-01T10:02:21.028Z"
       }
     },
     "layers": {},
@@ -759,7 +765,7 @@
   },
   "package": {
     "individually": true,
-    "artifactDirectoryName": "serverless/dashboard/dev/1795259215188-2026-11-21T11:06:55.188Z",
+    "artifactDirectoryName": "serverless/dashboard/dev/1796119341028-2026-12-01T10:02:21.028Z",
     "artifact": ""
   }
 }

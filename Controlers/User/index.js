@@ -10,6 +10,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const Department = require("../../Modals/Department");
+const { hotelAccessOf } = require("../../utils/hotel");
 
 // AES encryption function
 const encryptAES = (text) => {
@@ -181,6 +182,7 @@ module.exports.loginUsingEmail = async (req, res) => {
             is_active: user.is_active,
             departments:departments,
             dataCutoffDate: dataCutoffDate || null,
+            hotelAccess: hotelAccessOf(user),
         };
 
         return res.status(STATUS.SUCCESS).json({
@@ -849,7 +851,7 @@ module.exports.updateUser = async (req, res) => {
 
     try {
         let { id } = req.params;
-        let { first_name, last_name, email_data, phone_data, role, designation, department } = req.body;
+        let { first_name, last_name, email_data, phone_data, role, designation, department, password } = req.body;
 
         // Check if user exists
         const existingUser = await User.findById(id);
@@ -1001,6 +1003,17 @@ module.exports.updateUser = async (req, res) => {
 
             updateData['department.has_department'] = departments.length > 0;
             updateData['department.department'] = departments;
+        }
+
+        // Admin password reset (Hotels contract §2): hashed exactly as on user creation (bcrypt, cost 12)
+        if (password !== undefined) {
+            if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+                return res.status(STATUS.VALIDATION_FAILED).json({
+                    message: 'Password must be 6 to 128 characters',
+                    field: 'password'
+                });
+            }
+            updateData.password = await bcrypt.hash(password, 12);
         }
 
         // If no fields to update, return early

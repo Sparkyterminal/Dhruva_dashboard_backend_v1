@@ -20,6 +20,9 @@ Use this file as the single shareable index for frontend implementation.
 - `Routes/ClientsBookings/EVENTS_LIST_FRONTEND.md`
 - `Routes/ClientsBookings/BALANCE_SHEET_FRONTEND.md`
 
+## Hotels
+- `Routes/Hotel/HOTEL_CONTRACT.md`: hotels, contacts, documents, meetings, calendar, hotel leads, S3 files, hotel access (Admin), `hotel-leads` spreadsheet
+
 ## Marketing Targets
 - `Routes/MarketingTarget/FRONTEND.md`
 

@@ -7,6 +7,7 @@ const ObjectId = Schema.Types.ObjectId;
  *
  * Examples:
  * - Leads Tracker:   module=client-leads,    key=default
+ * - Hotel Leads:     module=hotel-leads,     key=default (hotel members only)
  * - Budget Report:   module=budget-report,   key=<confirmed event _id>
  * - Daybook Inflow:  module=daybook-inflow,  key=YYYY-MM-DD
  * - Daybook Outflow: module=daybook-outflow, key=YYYY-MM-DD

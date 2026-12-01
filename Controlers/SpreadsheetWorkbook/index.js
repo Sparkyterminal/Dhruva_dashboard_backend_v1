@@ -5,11 +5,14 @@ const MESSAGE = require('../../utils/messages');
 const SpreadsheetWorkbook = require('../../Modals/SpreadsheetWorkbook');
 const Event = require('../../Modals/ClientsBookings');
 const { getDataCutoffDate, isYmdBeforeCutoff } = require('../../utils/dataCutoff');
+const { loadHotelAccess, ACCESS: HOTEL_ACCESS } = require('../../utils/hotel');
 
 /** Modules allowed to store workbooks. */
 // 'daily-expenses' was removed on 2026-11-18 (replaced by /api/everyday-expenses).
+// 'hotel-leads' (key default) is the Hotels leads spreadsheet: hotel MEMBERs only (utils/hotel.js).
 const ALLOWED_MODULES = [
   'client-leads',
+  'hotel-leads',
   'budget-report',
   'daybook-inflow',
   'daybook-outflow',
@@ -64,6 +67,46 @@ function requireSpreadsheetAccess(req, res, { optional = false } = {}) {
     return null;
   }
   return { userId, role };
+}
+
+/**
+ * Access for get/put/delete. client-leads is public; hotel-leads is hotel MEMBERs only (read from
+ * the DB, so the Owner, Admin and everyone without hotelAccess get 403); the rest use the role list.
+ * Returns the auth context, or null after sending the error response.
+ */
+async function resolveSpreadsheetAccess(req, res, moduleName) {
+  if (moduleName !== 'hotel-leads') {
+    return requireSpreadsheetAccess(req, res, { optional: moduleName === 'client-leads' });
+  }
+  const { userId } = getAuthContext(req);
+  if (!userId || !mongoose.Types.ObjectId.isValid(String(userId))) {
+    res.status(STATUS.UNAUTHORISED).json({ message: MESSAGE.unauthorized });
+    return null;
+  }
+  const user = await loadHotelAccess(String(userId));
+  if (!user) {
+    res.status(STATUS.UNAUTHORISED).json({ message: MESSAGE.unauthorized });
+    return null;
+  }
+  if (user.access !== HOTEL_ACCESS.MEMBER) {
+    res.status(STATUS.FORBIDDEN).json({ message: 'Only hotel members can open the hotel leads spreadsheet' });
+    return null;
+  }
+  return { userId: user.id, role: user.role };
+}
+
+/** Modules with a single workbook under key "default". */
+const SINGLE_KEY_MODULES = new Set(['client-leads', 'hotel-leads']);
+
+/** Key for a request; single-key modules default to "default". hotel-leads accepts only "default". */
+function resolveKey(moduleName, raw, res) {
+  const key = String(raw || '').trim();
+  if (!SINGLE_KEY_MODULES.has(moduleName)) return key;
+  if (moduleName === 'hotel-leads' && key && key !== 'default') {
+    res.status(STATUS.BAD_REQUEST).json({ message: 'hotel-leads has one workbook: key must be default', field: 'key' });
+    return null;
+  }
+  return key || 'default';
 }
 
 function isPlainObject(value) {
@@ -150,6 +193,7 @@ function assertBusinessDateKey(key, res) {
 function defaultTitleForModule(moduleName, key) {
   if (moduleName === 'budget-report') return 'Budget Report';
   if (moduleName === 'client-leads') return 'Leads Tracker Excel';
+  if (moduleName === 'hotel-leads') return 'Hotel Leads Excel';
   if (moduleName === 'daybook-inflow') return `Daybook Inflow — ${key}`;
   if (moduleName === 'daybook-outflow') return `Daybook Outflow — ${key}`;
   return '';
@@ -411,9 +455,7 @@ async function listWorkbooks(req, res, moduleName) {
 exports.getWorkbook = async (req, res) => {
   try {
     const moduleName = String(req.query.module || '').trim();
-    const auth = requireSpreadsheetAccess(req, res, {
-      optional: moduleName === 'client-leads',
-    });
+    const auth = await resolveSpreadsheetAccess(req, res, moduleName);
     if (!auth) return;
     const listMode =
       req.query.list === '1' ||
@@ -438,10 +480,8 @@ exports.getWorkbook = async (req, res) => {
       return listWorkbooks(req, res, moduleName);
     }
 
-    const key =
-      moduleName === 'client-leads'
-        ? String(req.query.key || 'default').trim() || 'default'
-        : String(req.query.key || '').trim();
+    const key = resolveKey(moduleName, req.query.key, res);
+    if (key === null) return;
 
     if (!key) {
       return res.status(STATUS.BAD_REQUEST).json({
@@ -512,14 +552,10 @@ exports.upsertWorkbook = async (req, res) => {
     } = req.body || {};
 
     const moduleName = String(moduleNameRaw || '').trim();
-    const auth = requireSpreadsheetAccess(req, res, {
-      optional: moduleName === 'client-leads',
-    });
+    const auth = await resolveSpreadsheetAccess(req, res, moduleName);
     if (!auth) return;
-    const key =
-      moduleName === 'client-leads'
-        ? String(keyRaw || 'default').trim() || 'default'
-        : String(keyRaw || '').trim();
+    const key = resolveKey(moduleName, keyRaw, res);
+    if (key === null) return;
 
     if (!moduleName) {
       return res.status(STATUS.BAD_REQUEST).json({
@@ -664,14 +700,10 @@ exports.upsertWorkbook = async (req, res) => {
 exports.deleteWorkbook = async (req, res) => {
   try {
     const moduleName = String(req.query.module || '').trim();
-    const auth = requireSpreadsheetAccess(req, res, {
-      optional: moduleName === 'client-leads',
-    });
+    const auth = await resolveSpreadsheetAccess(req, res, moduleName);
     if (!auth) return;
-    const key =
-      moduleName === 'client-leads'
-        ? String(req.query.key || 'default').trim() || 'default'
-        : String(req.query.key || '').trim();
+    const key = resolveKey(moduleName, req.query.key, res);
+    if (key === null) return;
 
     if (!moduleName) {
       return res.status(STATUS.BAD_REQUEST).json({

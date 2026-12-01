@@ -86,6 +86,11 @@ const userSchema = new Schema(
         is_archived: {
             type: Boolean,
             default: false
+        },
+        // Hotels section: MEMBER when true (and role is not ADMIN/OWNER). See utils/hotelAccess.js
+        hotelAccess: {
+            type: Boolean,
+            default: false
         }
     },
     {
@@ -106,6 +111,8 @@ userSchema.set("toJSON", {
         ret.id = ret._id;
         delete ret._id;
         delete ret.__v;
+        // Never send the password hash in any response
+        delete ret.password;
     }
 });
 

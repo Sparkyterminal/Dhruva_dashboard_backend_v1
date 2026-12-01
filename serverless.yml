@@ -17,11 +17,12 @@ provider:
     NODE_ENV: ${self:provider.stage}
     DB_URL: ${env:DB_URL, 'mongodb+srv://naveengccursor_db_user:JvalSatQuJ1kcDrv@dashboarddhruva.h5rq6qe.mongodb.net/?appName=dashboarddhruva'}
     JWT_SECRET: ${env:JWT_SECRET, 'your-temporary-secret-change-this-in-production'}
-    # Everyday Expenses bills (private bucket defined under resources)
+    # Private files bucket (defined under resources): Everyday Expenses bills (everyday-expenses/)
+    # and Hotels documents/meeting files (hotels/)
     BILLS_BUCKET: ${self:custom.billsBucket}
     BILLS_BUCKET_REGION: ${self:provider.region}
 
-  # API role may only touch the Everyday Expenses prefix of the bills bucket
+  # API role may only touch the Everyday Expenses and Hotels prefixes of the private files bucket
   iam:
     role:
       statements:
@@ -30,14 +31,18 @@ provider:
             - s3:PutObject
             - s3:GetObject
             - s3:DeleteObject
-          Resource: arn:aws:s3:::${self:custom.billsBucket}/everyday-expenses/*
+          Resource:
+            - arn:aws:s3:::${self:custom.billsBucket}/everyday-expenses/*
+            - arn:aws:s3:::${self:custom.billsBucket}/hotels/*
         - Effect: Allow
           Action:
             - s3:ListBucket
           Resource: arn:aws:s3:::${self:custom.billsBucket}
           Condition:
             StringLike:
-              s3:prefix: everyday-expenses/*
+              s3:prefix:
+                - everyday-expenses/*
+                - hotels/*
 
   httpApi:
     cors:

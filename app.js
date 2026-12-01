@@ -99,6 +99,7 @@ const spreadsheetWorkbookRoutes = require("./Routes/SpreadsheetWorkbook");
 const settingsRoutes = require("./Routes/Settings");
 const everydayExpensesRoutes = require("./Routes/EverydayExpenses");
 const employeeStatsRoutes = require("./Routes/EmployeeStats");
+const hotelRoutes = require("./Routes/Hotel");
 
 
 app.use(`${API_ROOT}department`, departmentRoutes);
@@ -123,6 +124,7 @@ app.use(`${API_ROOT}spreadsheet-workbooks`, spreadsheetWorkbookRoutes);
 app.use(`${API_ROOT}settings`, settingsRoutes);
 app.use(`${API_ROOT}everyday-expenses`, everydayExpensesRoutes);
 app.use(`${API_ROOT}employee-stats`, employeeStatsRoutes);
+app.use(`${API_ROOT}hotel`, hotelRoutes);
 
 
 

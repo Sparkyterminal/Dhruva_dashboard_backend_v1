@@ -90,7 +90,7 @@ into docs or this file.**
 | `TOKEN_VALIDITY` | User login | Access-token TTL, default `1d` |
 | `TOKEN_MAX_VALIDITY` | User login | Refresh-token TTL, default `7d` |
 | `PORT` | `app.js` | Default 4010 |
-| `BILLS_BUCKET`, `BILLS_BUCKET_REGION` | `utils/billStorage.js` | Everyday Expenses bill bucket (private S3). Set by `serverless.yml` from the `BillsBucket` resource. Unset locally, so bill presign/URL/save-with-bills return 503 |
+| `BILLS_BUCKET`, `BILLS_BUCKET_REGION` | `utils/billStorage.js` | Private files bucket (S3): Everyday Expenses bills (`everyday-expenses/`) and Hotels files (`hotels/`). Set by `serverless.yml` from the `BillsBucket` resource. Unset locally, so presign/URL/save-with-files return 503 |
 | `API_ROOT` | `utils/functions.js` | Base URL the server uses to call **its own** `/api/counter` over HTTP. **Not in `.env` today**, so department creation fails (§12) |
 | `AWS_LAMBDA_FUNCTION_NAME` | `app.js`, `lib/mongo.js` | Set automatically by Lambda and switches Lambda-specific behaviour |
 | `NODE_ENV` | serverless.yml | Set to the stage name |
@@ -115,7 +115,8 @@ utils/
   dataCutoff.js             GLOBAL data-visibility cutoff (see §8). Very important
   daybook.js                Daybook V2 money rules, account list, validation, balance walk (see §7 /daybook)
   everydayExpenses.js       Everyday Expenses rules engine (calculateExpense), grades, IST lock helpers, seed categories
-  billStorage.js            S3 presigned PUT/GET, HeadObject, delete for Everyday Expenses bills
+  billStorage.js            S3 presigned PUT/GET, HeadObject, delete (Everyday Expenses bills + Hotels files)
+  hotel.js                  Hotels: THE access rule (hotelAccessOf/loadHotelAccess), nameKey, file kinds/types/limits
   clock.js                  Server clock (clock.now()). Use it for anything time-sensitive so tests can pin time
   reviewerAccess.js         THE reviewer rule + loadUserAccess() (Everyday Expenses + Employee Statistics)
   bookingMoney.js           Booking money rules (payable, complete-wedding dedupe, advance state). Shared by Bookings + Employee Stats
@@ -196,15 +197,17 @@ the controller.
 | Method & path | Auth | Roles / notes |
 |---|---|---|
 | POST `/register-token` | public | Self-registration. **Takes `role` from the body** (security risk, §12). Stores email in `email_data.temp_email_id` |
-| POST `/login` | public | `{email_id,password}` → `{access_token, refresh_token, user_id, name, email_id, role, designation, is_active, departments[], dataCutoffDate}`. Looks up `email_data.email_id`, then `temp_email_id` |
+| POST `/login` | public | `{email_id,password}` → `{access_token, refresh_token, user_id, name, email_id, role, designation, is_active, departments[], dataCutoffDate, hotelAccess}` (`hotelAccess` = `MEMBER`/`VIEWER`/`NONE`, §7 `/hotel`). Looks up `email_data.email_id`, then `temp_email_id` |
 | POST `/` | JWT | ADMIN. Body `first_name,last_name,email_data.email_id,password,phone_data.phone_number,role,designation?,department?` (DEPARTMENT role requires `department`) |
 | GET `/` | JWT | ADMIN, OWNER. `?status,size,page,sort` |
 | GET `/:id` | JWT | ADMIN, OWNER |
-| PATCH `/:id` | JWT | ADMIN |
+| PATCH `/:id` | JWT | ADMIN. Partial update; also accepts a **password-only** body `{password}` (6–128 chars, bcrypt cost 12, 422 otherwise) for the Admin password reset |
 | PATCH `/status/:id` | JWT | ADMIN |
 | PATCH `/archive/:id` | JWT | ADMIN, toggles `is_archived` |
 | DELETE `/:id` | JWT | ADMIN |
 | PATCH `/change/password` | JWT | Any role. Changes the caller's own password |
+
+The User model's `toJSON` drops `password`, so no response carries the hash.
 
 ### `/department`
 All routes use JWT. Only **POST `/` checks for ADMIN**. The other routes have no role check.
@@ -359,7 +362,7 @@ by Accounts.
 
 ### `/spreadsheet-workbooks` (Univer Sheets snapshots, collection `spreadsheetworkbooks`)
 JWT plus roles (all 7), **except `module=client-leads`, which is public**.
-Modules: `client-leads` (key `default`), `budget-report` (key = event `_id`; the event must be
+Modules: `client-leads` (key `default`), `hotel-leads` (key `default` only; **hotel MEMBERs only**, checked from the DB, Owner/Admin 403), `budget-report` (key = event `_id`; the event must be
 Confirmed Event or InProgress), `daybook-inflow`, `daybook-outflow` (key = YYYY-MM-DD).
 `daily-expenses` was removed on 2026-11-18 and now returns 400 (replaced by `/everyday-expenses`).
 - GET `?module&key` returns one workbook. A missing workbook returns a 200 with
@@ -380,6 +383,24 @@ GENERAL_MEETING_NOTES. GET filters: `category`, `from`, `to` on `startAt`.
 
 ### `/settings`
 GET `/data-cutoff` (JWT) → `{cutoffDate}`.
+
+### `/hotel` (Hotels section)
+**Full contract: `Routes/Hotel/HOTEL_CONTRACT.md`**, including the implementation notes and exact
+response shapes at its end. Every route uses JWT plus `loadHotelUser`, which reads the caller's role and
+`user.hotelAccess` **from the DB** (`utils/hotel.js`; never re-implement it):
+**VIEWER** = role OWNER; **MEMBER** = `hotelAccess: true` and role not ADMIN/OWNER; **NONE** = everyone
+else, **including ADMIN**.
+- GET `/me` (anyone) → `{access, userId}`. GET/PUT `/access`: **ADMIN only** (grant/revoke; 400 and
+  nothing changed if any id is ADMIN/OWNER). GET `/members`: MEMBER, VIEWER.
+- Read (MEMBER, VIEWER): `/hotels`, `/hotels/:id`, `/hotels/:id/documents`, `/meetings`, `/meetings/:id`,
+  `/calendar`, `/uploads/url`. Write: MEMBER only.
+- Leads (`/leads`, `/leads/:id`): MEMBER only (Owner 403). Totals: converted vs not converted, independent of status.
+- **Creator-only** (`createdBy` = caller, else 403): delete hotel (also 409 `IN_USE` while meetings,
+  calendar entries or leads refer to it), delete contact, delete meeting, edit/delete calendar entry.
+  Document delete and removing a meeting file: uploader only. Hotel `nameKey` is unique (409 `DUPLICATE`).
+- Files: presigned PUT to the private bucket under `hotels/<userId>/…` (same bucket as Everyday Expenses).
+  On save, new keys must use the caller's prefix and match S3 size/type (HeadObject). S3 objects are deleted
+  with their record.
 
 ### `/employee-stats` (bookings per employee per month)
 **Full contract: `Routes/EmployeeStats/EMPLOYEE_STATS_CONTRACT.md`.** It uses JWT plus
@@ -437,6 +458,7 @@ error falls back to the default. **Older data is hidden** by raising the `$gte` 
 | Bills list | `startDate ?? emiDate` |
 | Employee Statistics | `from` is clamped up to the cutoff; `previous` is `null` when it would start before it |
 | Everyday Expenses | **exempt on purpose** (a new module with its own `claimWindowDays`) |
+| Hotels (`/hotel`, `hotel-leads` sheet) | **exempt on purpose**: a new section, and its lead totals must count leads without a `startDate` |
 | Daybook V2 | **exempt on purpose.** The ledger starts at the opening balance's `asOfDate`, and clamping would make totals disagree with balances |
 | Spreadsheet date-key modules | keys and list ranges before the cutoff return empty |
 | Login response | `dataCutoffDate` |
@@ -449,7 +471,7 @@ for simple date fields.
 
 | Model file | `mongoose.model` name | Key fields / notes |
 |---|---|---|
-| User | `user` | `first_name,last_name,email_data{email_id,temp_email_id,…},phone_data{phone_number,…},role,designation,department{has_department,department:[ObjectId]},password,is_active,is_archived`. Text index on name, email, phone |
+| User | `user` | `first_name,last_name,email_data{email_id,temp_email_id,…},phone_data{phone_number,…},role,designation,department{has_department,department:[ObjectId]},password,is_active,is_archived,hotelAccess (bool, default false)`. Text index on name, email, phone. `toJSON` drops `password` |
 | Department | `department` | `department_id` (from counter), `name, is_active, is_archived` |
 | Counter | `counter` | `entity` enum `['DEPARTMENT']`, `count` |
 | Request | `request` | see §7. **`amount_paid` is declared twice** (Boolean, then Number), and the later Number wins. Field name `transation_in` is misspelled on purpose, so keep it. Refs: `requested_by/handled_by/ca_approved_by→user`, `department`, `vendor`, `event_reference→Event`, `groupBy→RequestGroupBy`. 8 compound indexes, each starting with `is_archived` |
@@ -478,6 +500,15 @@ for simple date fields.
 | EverydayExpenses/Settings | `expensesetting` | single doc (`singleton:"default"`): `claimWindowDays, maxBillFiles, maxBillSizeMB, categoriesSeededAt` |
 | EverydayExpenses/Audit | `everydayexpenseaudit` | **insert-only** (update and delete blocked in the model): `action, entity, entityId, actorId, actorName, at, before, after` |
 
+| Hotel | `Hotel` (coll `hotels`) | `name, nameKey` (**unique**; trimmed, spaces collapsed, lower-case), `address, locationUrl, createdBy, updatedBy` |
+| Hotel | `HotelContact` (coll `hotelcontacts`) | `hotelId, name, designation, phone, email` (phone or email required) |
+| Hotel | `HotelDocument` (coll `hoteldocuments`) | one row per hotel-owned file: `hotelId, key` (unique), `name, size, contentType, kind DOCUMENT/TRANSCRIPT/AUDIO, uploadedBy, uploadedAt` |
+| Hotel | `HotelMeeting` (coll `hotelmeetings`) | `hotelId, title, meetingAt, summary, transcript, files[]` (file `_id` = `fileId`) |
+| Hotel | `HotelCalendarEntry` (coll `hotelcalendarentries`) | `hotelId, title, description, startAt` |
+| Hotel | `HotelLead` (coll `hotelleads`) | `hotelId, status Inprogress/Confirmed/Cancelled, assignedTo→user, startDate/endDate (STRING YYYY-MM-DD), estimatedBudget, converted, convertedAt, clientDetails, eventTypeDetails, notes` |
+
+All Hotel models live in `Modals/Hotel/index.js` and carry `createdBy`, `updatedBy` (→ `user`) and timestamps.
+
 The old `daybookaccountopenclosebalances` collection has no model any more. It is dropped by
 the contract's §5 cleanup.
 
@@ -499,7 +530,7 @@ the contract's §5 cleanup.
 ## 11. Frontend contract docs
 `Routes/API_DOCS_INDEX.md` is the index. Per-module docs are `Routes/request/*.md`,
 `Routes/daybook/DAYBOOK_V2_CONTRACT.md` (canonical; `Routes/daybook/legacy/` is superseded),
-`Routes/EverydayExpenses/EVERYDAY_EXPENSES_CONTRACT.md`,
+`Routes/EverydayExpenses/EVERYDAY_EXPENSES_CONTRACT.md`, `Routes/Hotel/HOTEL_CONTRACT.md`,
 `Routes/ClientsBookings/*.md`, `Routes/ClientLead/FRONTEND_ESTIMATED_BUDGET.md`,
 `Routes/MarketingTarget/FRONTEND.md` and `Routes/PersonalCalendar/FRONTEND.md`. There are
 also the consolidated files `Routes/FRONTEND_ALL_APIS_FINAL.md` and
@@ -575,7 +606,7 @@ Fix these only when asked. Don't "fix" them silently as part of an unrelated tas
    author or agent, the files touched, and what changed and why. One row per logical change.
    Also update the "Last verified" line below.
 
-_Last verified against code: **2026-11-18** (smoke check OK; Daybook V2 tested against a local throwaway MongoDB)._
+_Last verified against code: **2026-12-01** (smoke check OK; Hotels tested against a local throwaway MongoDB, 140 checks)._
 
 ## 14. Change log
 
@@ -583,6 +614,7 @@ Newest first. Use the format: `| date | who | files | summary |`
 
 | Date | Who | Files | Summary |
 |---|---|---|---|
+| 2026-12-01 | Claude (agent) | `Controlers/Hotel` (new), `Routes/Hotel` (new, + `HOTEL_CONTRACT.md`), `Modals/Hotel` (new: 6 models), `utils/hotel.js` (new), `utils/billStorage.js` (optional `expiresIn`), `Modals/User` (`hotelAccess`, `toJSON` drops `password`), `Controlers/User` (login `hotelAccess`; password-only `PATCH /:id`), `Controlers/SpreadsheetWorkbook` + model comment (`hotel-leads`), `app.js`, `serverless.yml` (IAM `hotels/*`), `Routes/API_DOCS_INDEX.md`, `AGENTS.md` | **Hotels section** (frontend spec HOTEL_BACKEND.md): access MEMBER/VIEWER/NONE from the DB, Admin grant/revoke, hotels (unique `nameKey`), contacts, documents, meetings, calendar, hotel leads with totals, S3 files in the existing private bucket under `hotels/`, `hotel-leads` spreadsheet module (members only). Admin password reset via `PATCH /user/:id {password}` confirmed and implemented (6+ chars, bcrypt 12); the password hash is no longer returned by any user response (previously `GET /user/:id` included it). Data cutoff not applied (documented in §8). Tested in-process on a local MongoDB with S3 stubbed: 140 checks, including all 13 worked-example rows and both lead-total cases. **Deployed 2026-12-01** (env unchanged, checked against the live function). Live, read-only: health 200; no token 401; Owner `/me` VIEWER, hotels/calendar/members 200, leads 403, `hotel-leads` sheet 403; Admin `/me` NONE, hotels 403, `/hotel/access` 200 (66 users, no password data); non-member DEPARTMENT 403; `GET /user/:id` has no hash; `hotels.nameKey_1` unique index exists; IAM has `hotels/*`. No hotel data written live, so presign/upload against the real bucket is not yet exercised. |
 | 2026-11-21 | Claude (agent) | `Controlers/EmployeeStats` (new), `Routes/EmployeeStats` (new, + contract), `utils/employeeStats.js`, `utils/reviewerAccess.js`, `utils/bookingMoney.js`, `utils/bookingDates.js` (new), `Controlers/ClientsBookings`, `Modals/ClientsBookings` (3 indexes), `Controlers/EverydayExpenses`, `utils/everydayExpenses.js`, `app.js`, docs | **Employee Statistics** (frontend spec EMPLOYEE_STATS_BACKEND.md): 3 reviewer-only endpoints; the worked example and all edge cases reproduce exactly (68 checks); on a local copy of the live data the totals matched an independent DB calculation (186 bookings, ₹228,096,631.20 booked). **Bookings** (ADVANCE_CALENDAR + BOOKINGS_LIST_EVENT_DATE_SORT specs, optional parts): `sort=eventDate`, `primaryEventDate`, `advances[].state`, `advanceFrom`/`advanceTo`, `venueId`/`subVenueId` aliases (24 checks). Moved the booking money rules to `utils/bookingMoney.js` and the reviewer rule to `utils/reviewerAccess.js`. Old `main` and new code gave identical bookings responses on the live-data copy (15 checks, incl. all 203 single-booking reads) and on fixtures (17); the Everyday Expenses (114) and HR (51) suites still pass. The local data copy was deleted afterwards. CA bulk spec unchanged (already built). **Deployed 2026-11-21** (env unchanged). Live: 7 bookings fingerprints identical to the pre-change baseline (no bookings changed in between); employee-stats totals match an independent DB calculation (186 / 162 / ₹228,096,631.20); HR 200, non-HR DEPARTMENT 403, ADMIN 403, no token 401; `sort=eventDate`, advance states and `advanceFrom`/`advanceTo` respond correctly. |
 | 2026-11-21 | Claude (agent) | `utils/everydayExpenses.js`, `Controlers/EverydayExpenses`, contract, `AGENTS.md` | **HR reviewer fix** (frontend spec HR_REVIEWER_ACCESS_BACKEND_FIX.md): the reviewer check only matched a department named exactly `HR`, but the live department is `HR DEPARTMENT`, so its 2 users (role DEPARTMENT) weren't reviewers. Added the shared `isExpenseReviewer()` (names `HR`/`HR DEPARTMENT`, trimmed, spaces collapsed, case-insensitive; ADMIN never) and used it in `loadExpenseUser`, the only place the flag is computed. Tested on a local MongoDB with a copy of the real department record: all 10 spec checks (51 assertions, including inactive-department and name variants), and the full 114-check regression passes. **Deployed 2026-11-21** (env unchanged). Live, read-only: the real HR DEPARTMENT user gets `/me` isReviewer true and 200 on overview/people/categories; a non-HR DEPARTMENT user gets false and 403 on overview/people; CA is unchanged. That first live `/categories` call inserted the 14 seed categories (designed first-use seed). |
 | 2026-11-18 | Claude (agent) | live DB, `Controlers/SpreadsheetWorkbook`, `Routes/SpreadsheetWorkbook`, `Modals/SpreadsheetWorkbook`, contract, `AGENTS.md` | Ran Everyday Expenses contract §9 on the owner's go-ahead. Looked first: 6 `daily-expenses` workbooks, and no older Expenses collection (every `/expense/i` collection belongs to the new module). Backed up with mongoexport (6 rows), deleted the 6 rows (abort guard on the count), and verified that budget-report (28), client-leads (1) and the new collections are untouched. Removed `daily-expenses` from `ALLOWED_MODULES`/`DATE_KEY_MODULES` (GET/PUT/DELETE now return 400, checked against the controller). **Deployed 2026-11-18** (env hashes unchanged). Live: `daily-expenses` GET → 400 Unsupported module; budget-report list still 28; health 200. |

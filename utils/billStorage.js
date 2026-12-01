@@ -1,5 +1,6 @@
 /**
- * Everyday Expenses bill storage (private S3 bucket, direct browser upload).
+ * Private file storage (S3 bucket, direct browser upload). Used by Everyday Expenses
+ * (prefix everyday-expenses/) and the Hotels section (prefix hotels/).
  * Bucket name comes from env BILLS_BUCKET (created by serverless.yml).
  *
  * Controllers call these through the module object (billStorage.headBill(...)) so tests
@@ -30,7 +31,7 @@ function isConfigured() {
  * Presigned PUT that pins Content-Type and Content-Length (both are signed headers, so the
  * browser must send exactly these values).
  */
-async function presignPut({ key, contentType, size }) {
+async function presignPut({ key, contentType, size, expiresIn = URL_EXPIRES_IN }) {
   const cmd = new PutObjectCommand({
     Bucket: bucket(),
     Key: key,
@@ -38,14 +39,14 @@ async function presignPut({ key, contentType, size }) {
     ContentLength: size,
   });
   return getSignedUrl(s3(), cmd, {
-    expiresIn: URL_EXPIRES_IN,
+    expiresIn,
     signableHeaders: new Set(['content-type', 'content-length']),
   });
 }
 
-async function presignGet({ key }) {
+async function presignGet({ key, expiresIn = URL_EXPIRES_IN }) {
   const cmd = new GetObjectCommand({ Bucket: bucket(), Key: key });
-  return getSignedUrl(s3(), cmd, { expiresIn: URL_EXPIRES_IN });
+  return getSignedUrl(s3(), cmd, { expiresIn });
 }
 
 /** Returns { exists, size, contentType }. */
