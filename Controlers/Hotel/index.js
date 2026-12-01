@@ -122,6 +122,12 @@ function base(doc, names) {
   };
 }
 
+/** { _id, id, name } of the record's hotel (contract §4: next to hotelId on meetings, entries, leads). */
+function hotelRef(hotelId, hotelNames) {
+  const id = String(hotelId);
+  return { _id: id, id, name: hotelNames.get(id) || '' };
+}
+
 function formatHotel(h, names, extra = {}) {
   return {
     ...base(h, names),
@@ -144,8 +150,10 @@ function formatContact(c, names) {
 }
 
 function formatFile(f, names) {
+  const fileId = String(f._id);
   return {
-    fileId: String(f._id),
+    _id: fileId,
+    fileId,
     key: f.key,
     name: f.name,
     size: f.size,
@@ -160,6 +168,7 @@ function formatMeeting(m, names, hotelNames, { withTranscript = true } = {}) {
   const out = {
     ...base(m, names),
     hotelId: String(m.hotelId),
+    hotel: hotelRef(m.hotelId, hotelNames),
     hotelName: hotelNames.get(String(m.hotelId)) || '',
     title: m.title,
     meetingAt: m.meetingAt,
@@ -175,6 +184,7 @@ function formatEntry(e, names, hotelNames) {
   return {
     ...base(e, names),
     hotelId: String(e.hotelId),
+    hotel: hotelRef(e.hotelId, hotelNames),
     hotelName: hotelNames.get(String(e.hotelId)) || '',
     title: e.title,
     description: e.description || '',
@@ -186,6 +196,7 @@ function formatLead(l, names, hotelNames) {
   return {
     ...base(l, names),
     hotelId: String(l.hotelId),
+    hotel: hotelRef(l.hotelId, hotelNames),
     hotelName: hotelNames.get(String(l.hotelId)) || '',
     status: l.status,
     assignedTo: person(names, l.assignedTo),
@@ -209,6 +220,15 @@ async function formatMany(docs, formatter, { userFields = ['createdBy', 'updated
     hotels ? hotelNameMap(docs.map((d) => d.hotelId)) : Promise.resolve(new Map()),
   ]);
   return docs.map((d) => formatter(d, names, hotelNames, opts));
+}
+
+/**
+ * Create/update response: the saved record itself (contract §4 "200 or 201 with the saved record"),
+ * plus the same record under its wrapper key (`hotel`, `contact`, `meeting`, `entry`, `lead`), matching
+ * the GET shapes. Both `res.data.<field>` and `res.data.<wrapper>.<field>` work.
+ */
+function sendSaved(res, status, wrapper, record) {
+  return res.status(status).json({ ...record, [wrapper]: record });
 }
 
 // ---------------------------------------------------------------------------
@@ -522,7 +542,7 @@ exports.createHotel = async (req, res) => {
     const me = req.hotelUser.objectId;
     const hotel = await Hotel.create({ ...built.value, createdBy: me, updatedBy: me });
     const names = await nameMap([me]);
-    return res.status(STATUS.CREATED).json({ hotel: formatHotel(hotel.toObject(), names, { contacts: [] }) });
+    return sendSaved(res, STATUS.CREATED, 'hotel', formatHotel(hotel.toObject(), names, { contacts: [] }));
   } catch (error) {
     if (error?.code === 11000) return duplicateHotel(res);
     return serverError(res, 'createHotel', error);
@@ -544,7 +564,7 @@ exports.updateHotel = async (req, res) => {
     ).lean();
     if (!updated) return notFound(res, 'Hotel not found');
     const names = await nameMap([updated.createdBy, updated.updatedBy]);
-    return res.status(STATUS.SUCCESS).json({ hotel: formatHotel(updated, names) });
+    return sendSaved(res, STATUS.SUCCESS, 'hotel', formatHotel(updated, names));
   } catch (error) {
     if (error?.code === 11000) return duplicateHotel(res);
     return serverError(res, 'updateHotel', error);
@@ -604,7 +624,7 @@ function readContact(body, existing) {
 
 async function respondContact(res, status, contact) {
   const names = await nameMap([contact.createdBy, contact.updatedBy]);
-  return res.status(status).json({ contact: formatContact(contact, names) });
+  return sendSaved(res, status, 'contact', formatContact(contact, names));
 }
 
 /** POST /hotel/hotels/:id/contacts */
@@ -772,9 +792,9 @@ async function readMeeting(body, existing) {
   return { value: { ...out, title: title.value, summary: summary.value, transcript: transcript.value, meetingAt } };
 }
 
-async function respondMeeting(res, status, meeting) {
+async function respondMeeting(res, status, meeting, { saved = true } = {}) {
   const [m] = await formatMany([meeting], formatMeeting, { fileOwners: true, hotels: true });
-  return res.status(status).json({ meeting: m });
+  return saved ? sendSaved(res, status, 'meeting', m) : res.status(status).json({ meeting: m });
 }
 
 /** GET /hotel/meetings?hotelId&from&to&search&page&limit → { items, totalItems } (newest first) */
@@ -842,7 +862,7 @@ exports.getMeeting = async (req, res) => {
   try {
     const meeting = await findMeeting(res, req.params.id);
     if (!meeting) return;
-    return respondMeeting(res, STATUS.SUCCESS, meeting);
+    return respondMeeting(res, STATUS.SUCCESS, meeting, { saved: false });
   } catch (error) {
     return serverError(res, 'getMeeting', error);
   }
@@ -957,7 +977,7 @@ async function readEntry(body, existing) {
 
 async function respondEntry(res, status, entry) {
   const [e] = await formatMany([entry], formatEntry, { hotels: true });
-  return res.status(status).json({ entry: e });
+  return sendSaved(res, status, 'entry', e);
 }
 
 /** GET /hotel/calendar?from&to (YYYY-MM-DD, IST days, inclusive)&hotelId → { entries } (by startAt) */
@@ -1125,9 +1145,9 @@ async function readLead(body, existing) {
   return { value: out };
 }
 
-async function respondLead(res, status, lead) {
+async function respondLead(res, status, lead, { saved = true } = {}) {
   const [l] = await formatMany([lead], formatLead, { userFields: ['createdBy', 'updatedBy', 'assignedTo'], hotels: true });
-  return res.status(status).json({ lead: l });
+  return saved ? sendSaved(res, status, 'lead', l) : res.status(status).json({ lead: l });
 }
 
 function lastDayOfMonth(ym) {
@@ -1193,7 +1213,7 @@ exports.getLead = async (req, res) => {
   try {
     const lead = await findLead(res, req.params.id);
     if (!lead) return;
-    return respondLead(res, STATUS.SUCCESS, lead);
+    return respondLead(res, STATUS.SUCCESS, lead, { saved: false });
   } catch (error) {
     return serverError(res, 'getLead', error);
   }

@@ -1,6 +1,6 @@
 # Hotels section — Backend Contract
 
-**Status:** implemented and deployed to dev 2026-12-01 (see "Backend implementation notes" at the end) · **Frontend:** `src/Dashboard/Hotels/`, `src/Dashboard/Admin/`
+**Status:** final, matches the frontend as built (2026-12-01). Backend implemented and deployed to dev 2026-12-01; see section 10 · **Frontend:** `src/Dashboard/Hotels/`, `src/Dashboard/Admin/`
 **Auth:** `Authorization: <jwt>` on every call (raw token, as elsewhere). All paths are relative to the API root.
 **Date-times** are ISO strings in UTC; the app shows India time (IST). **Date-only** fields are `YYYY-MM-DD` strings.
 
@@ -104,11 +104,11 @@ On edit, a member may add files but may remove only files they uploaded themselv
 |---|---|
 | `hotelId` | required |
 | `status` | required: `Inprogress`, `Confirmed`, `Cancelled` |
-| `assignedTo` | optional user id of a hotel member |
+| `assignedTo` | optional user id of a hotel member. **On edit, accept the lead's current assignee unchanged even if that person has since lost access**; reject only a *new* non-member |
 | `startDate`, `endDate` | optional `YYYY-MM-DD`; if both, `endDate >= startDate` |
 | `estimatedBudget` | required number ≥ 0 |
 | `converted` | boolean, default `false` |
-| `convertedAt` | ISO or `null`; set when `converted` becomes true, cleared when false |
+| `convertedAt` | ISO or `null`; **set by the server** when `converted` becomes true, cleared when false (the app never sends it) |
 | `clientDetails`, `eventTypeDetails` | required text |
 | `notes` | optional text |
 
@@ -138,8 +138,21 @@ Conversion is independent of `status`. Date filters apply to `startDate`; a date
 | `GET /hotel/calendar` | `?from=&to=` (date-only, IST days, inclusive) and optional `hotelId` |
 | `POST /hotel/calendar` · `PUT` / `DELETE /hotel/calendar/:id` | |
 | `GET /hotel/leads` | `?status=&assignedTo=&hotelId=&month=YYYY-MM&startDate=&endDate=`; `{ data, summary }`. An explicit range wins over `month` |
-| `GET /hotel/leads/:id` · `POST /hotel/leads` · `PUT` / `DELETE /hotel/leads/:id` | |
+| `POST /hotel/leads` · `PUT` / `DELETE /hotel/leads/:id` | the app sends `assignedTo` as a user id or `null` |
 | `POST /hotel/uploads/presign` · `GET /hotel/uploads/url?key=` | section 5 |
+
+**Response shapes.** Every record has `_id`. Meetings, calendar entries and leads also carry `hotel: { "_id", "name" }`.
+
+| Request | Response |
+|---|---|
+| `GET /hotel/hotels` | `{ "hotels": [] }` |
+| `GET /hotel/hotels/:id` | `{ "hotel": { …, "contacts": [] } }` |
+| `GET …/documents` | `{ "documents": [] }` |
+| `GET /hotel/meetings` | `{ "items": [], "totalItems": 0 }` |
+| `GET /hotel/meetings/:id` | `{ "meeting": {} }` |
+| `GET /hotel/calendar` | `{ "entries": [] }` |
+| `GET /hotel/leads` | `{ "data": [], "summary": {} }` — every field of each lead, plus `hotelId`, `hotel` and `assignedTo` as `{ "userId", "name" }` |
+| create / update | `200` or `201` with the saved record |
 
 Errors: `400 { message }`, `401`, `403 { message }`, `404`, `409 { code, message }`. The app shows `message` to the user.
 
@@ -161,6 +174,8 @@ When saving a record, every new `key` must start with the caller's own prefix `h
 `GET /hotel/uploads/url?key=` → `{ "url", "expiresIn": 300 }` for `MEMBER` or `VIEWER`, only for a key that belongs to a hotel record.
 Delete the S3 object when its record is deleted.
 **Bucket:** block all public access, default encryption, CORS allowing `PUT` and `GET` with `Content-Type` from the dashboard's origins.
+
+**Existing files on edit.** `PUT /hotel/meetings/:id` sends kept files with their `fileId` and new files without one. Keep the stored `uploadedBy` / `uploadedAt` for kept files.
 
 ## 6. Worked example (use as the acceptance test)
 
@@ -201,11 +216,22 @@ Users: **Asha** (DEPARTMENT, `hotelAccess` true), **Ravi** (DEPARTMENT, true), *
 - [x] S3 bucket, presign, key and size checks, CORS
 - [x] `hotel-leads` spreadsheet module, members only
 - [x] Password-only `PATCH /user/:id` confirmed
+- [x] `GET /department/all` returns every department with its `id` and `name` (the Admin Departments page now uses it)
 - [x] The worked example passes
+
+## 8. If you built from an earlier copy, re-check these
+1. **Response shapes** (table in section 4): the exact wrapper keys, `_id` on every record, `hotel: { _id, name }` next to `hotelId`, and `createdBy` / `uploadedBy` as `{ userId, name }`. The app shows empty lists or hides buttons if these differ.
+2. `convertedAt` is set by the server; the app never sends it.
+3. There is no `GET /hotel/leads/:id` call; the list must carry every field of each lead.
+4. Lead `assignedTo` on edit (section 3.7).
+5. Existing files keep their `uploadedBy` on meeting edit (section 5).
+
+## 9. Optional: unused uploads (not built)
+If someone uploads a file and then cancels the form, the object stays in S3 with no record pointing at it. A scheduled job that deletes `hotels/` objects older than 24 hours and referenced by no record would clean these up. The app works without it.
 
 ---
 
-## 8. Backend implementation notes (what the API actually returns)
+## 10. Backend implementation notes (what the API actually returns)
 
 Code: `Routes/Hotel/index.js` → `Controlers/Hotel/index.js`, models `Modals/Hotel/index.js`, rules `utils/hotel.js`.
 Base path: **`/api/hotel`**.
@@ -226,24 +252,32 @@ Base path: **`/api/hotel`**.
 
 ### Response shapes
 Every record has `id` and `_id` (same string), `createdBy` / `updatedBy` as `{ userId, name }`, `createdAt`, `updatedAt`.
+Meetings, calendar entries and leads also have `hotel: { _id, id, name }` next to `hotelId` (and `hotelName`).
+
+**Create / update** (hotels, contacts, meetings, calendar entries, leads) answer `201`/`200` with **the saved record
+itself**, and the same record again under its wrapper key, e.g. `{ _id, name, …, hotel: { _id, name, … } }` for a
+hotel or `{ _id, title, hotel: {…}, …, meeting: { … } }` for a meeting. Read either `res.data` or `res.data.meeting`.
+GET responses use only the wrapper (table below).
 
 | Call | Response |
 |---|---|
 | `GET /hotel/hotels` | `{ hotels: [ { id, name, address, locationUrl, contactCount, meetingCount, … } ] }` |
 | `GET /hotel/hotels/:id` | `{ hotel: { …, contacts: [contact] } }` |
-| `POST` / `PUT /hotel/hotels[/:id]` | `{ hotel }` (`201` on create) |
-| contacts `POST` / `PUT` | `{ contact: { id, hotelId, name, designation, phone, email, … } }` |
+| `POST` / `PUT /hotel/hotels[/:id]` | saved hotel + `hotel` (`201` on create) |
+| contacts `POST` / `PUT` | saved contact `{ id, hotelId, name, designation, phone, email, … }` + `contact` |
 | `GET /hotel/hotels/:id/documents` | `{ documents: [file + source (+ meetingId, meetingTitle, meetingAt)] }` |
 | `POST /hotel/hotels/:id/documents` | `201 { documents: [file + source:"HOTEL"] }` |
 | `GET /hotel/meetings` | `{ items, totalItems, page, limit }` — items **without `transcript`** (it can be 200 000 characters); each has `hasTranscript` |
-| `GET` / `POST` / `PUT /hotel/meetings[/:id]` | `{ meeting: { id, hotelId, hotelName, title, meetingAt, summary, transcript, hasTranscript, files[] } }` |
-| `GET /hotel/calendar` | `{ entries: [ { id, hotelId, hotelName, title, description, startAt, … } ] }` sorted by `startAt` |
-| calendar `POST` / `PUT` | `{ entry }` |
-| `GET /hotel/leads` | `{ data: [lead], summary: { totalEstimatedBudget, totalConvertedBudget, estimatedLeadsCount, convertedLeadsCount } }`, newest first |
-| leads `GET /:id`, `POST`, `PUT` | `{ lead: { id, hotelId, hotelName, status, assignedTo: {userId,name}|null, startDate, endDate, estimatedBudget, converted, convertedAt, clientDetails, eventTypeDetails, notes, … } }` |
+| `GET /hotel/meetings/:id` | `{ meeting: { id, hotelId, hotel, title, meetingAt, summary, transcript, hasTranscript, files[] } }` |
+| `POST` / `PUT /hotel/meetings[/:id]` | saved meeting + `meeting` |
+| `GET /hotel/calendar` | `{ entries: [ { id, hotelId, hotel, title, description, startAt, … } ] }` sorted by `startAt` |
+| calendar `POST` / `PUT` | saved entry + `entry` |
+| `GET /hotel/leads` | `{ data: [lead], summary: { totalEstimatedBudget, totalConvertedBudget, estimatedLeadsCount, convertedLeadsCount } }`, newest first. Each lead has every field: `{ id, _id, hotelId, hotel, status, assignedTo: {userId,name}|null, startDate, endDate, estimatedBudget, converted, convertedAt, clientDetails, eventTypeDetails, notes, createdBy, updatedBy, createdAt, updatedAt }` |
+| leads `POST`, `PUT` | saved lead + `lead` |
+| `GET /hotel/leads/:id` | `{ lead }` (exists, the app doesn't use it) |
 | any `DELETE` | `{ message, id }` (documents: `{ message, fileId }`) |
 
-A file is `{ fileId, key, name, size, contentType, kind, uploadedBy: {userId,name}, uploadedAt }`.
+A file is `{ _id, fileId, key, name, size, contentType, kind, uploadedBy: {userId,name}, uploadedAt }` (`_id` = `fileId`).
 
 ### Rules worth knowing
 - **PUT is a partial update** for hotels, contacts, meetings, calendar entries and leads: fields left out keep
@@ -256,14 +290,18 @@ A file is `{ fileId, key, name, size, contentType, kind, uploadedBy: {userId,nam
 - Hotel names are stored trimmed with repeated spaces collapsed ("The  Taj" → "The Taj").
 - Lengths: contact name/designation ≤ 120, phone ≤ 30, e-mail ≤ 200 (format checked, stored lower-case);
   location link ≤ 2000; lead `clientDetails`/`eventTypeDetails` ≤ 5000, `notes` ≤ 10 000.
-- Lead `assignedTo` must be a current hotel member when it is set or changed (`400` otherwise); `null` or `""`
-  clears it. `estimatedBudget` may be a number or a numeric string. `convertedAt` keeps its first value while the
+- Lead `assignedTo` must be a current hotel member when it is set or **changed** (`400` otherwise). Sending the
+  lead's current assignee unchanged is accepted even if they have since lost access. `null` or `""` clears it.
+  A `convertedAt` sent by the client is ignored. `estimatedBudget` may be a number or a numeric string. `convertedAt` keeps its first value while the
   lead stays converted.
 - `GET /hotel/meetings` `from`/`to`: `YYYY-MM-DD` (IST days, inclusive) or an ISO date-time. `limit` default 20, max 100.
   `search` matches title and summary.
 - `GET /hotel/calendar`: `from`/`to` are optional; without them every entry is returned (max 5000).
 - `GET /hotel/leads` `month` / `startDate` / `endDate` compare against the lead's `startDate`; `startDate` alone or
   `endDate` alone is an open range.
+- `GET /department/all` (Admin Departments page): already returns every active, non-archived department as
+  `{ success, departments: [{ id, department_id, name, is_active, is_archived, … }] }`, sorted by name (on
+  2026-12-01 that is all 42; none are inactive or archived).
 - **Data cutoff (`utils/dataCutoff.js`) does not apply** to Hotels: it is a new section, and the worked example
   requires leads without a `startDate` to count.
 
