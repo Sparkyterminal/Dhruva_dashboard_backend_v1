@@ -189,7 +189,7 @@
           "S3Bucket": {
             "Ref": "ServerlessDeploymentBucket"
           },
-          "S3Key": "serverless/dashboard/dev/1796121965132-2026-12-01T10:46:05.132Z/api.zip"
+          "S3Key": "serverless/dashboard/dev/1796122645180-2026-12-01T10:57:25.180Z/api.zip"
         },
         "Handler": "handler.handler",
         "Runtime": "nodejs18.x",
