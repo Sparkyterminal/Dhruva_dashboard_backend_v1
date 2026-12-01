@@ -172,6 +172,7 @@ function formatMeeting(m, names, hotelNames, { withTranscript = true } = {}) {
     hotelName: hotelNames.get(String(m.hotelId)) || '',
     title: m.title,
     meetingAt: m.meetingAt,
+    meetingType: m.meetingType || null,
     summary: m.summary || '',
     hasTranscript: !!m.transcript,
     files: (m.files || []).map((f) => formatFile(f, names)),
@@ -189,6 +190,7 @@ function formatEntry(e, names, hotelNames) {
     title: e.title,
     description: e.description || '',
     startAt: e.startAt,
+    meetingType: e.meetingType || null,
   };
 }
 
@@ -789,6 +791,9 @@ async function readMeeting(body, existing) {
   const meetingAtRaw = body.meetingAt !== undefined ? body.meetingAt : existing?.meetingAt;
   const meetingAt = parseDateTime(meetingAtRaw);
   if (!meetingAt) return { error: 'meetingAt must be a date and time' };
+  const type = H.readMeetingType(body);
+  if (type.error) return type;
+  if (type.value !== undefined) out.meetingType = type.value;
   return { value: { ...out, title: title.value, summary: summary.value, transcript: transcript.value, meetingAt } };
 }
 
@@ -797,7 +802,7 @@ async function respondMeeting(res, status, meeting, { saved = true } = {}) {
   return saved ? sendSaved(res, status, 'meeting', m) : res.status(status).json({ meeting: m });
 }
 
-/** GET /hotel/meetings?hotelId&from&to&search&page&limit → { items, totalItems } (newest first) */
+/** GET /hotel/meetings?hotelId&meetingType&from&to&search&page&limit → { items, totalItems } (newest first) */
 exports.listMeetings = async (req, res) => {
   try {
     const q = req.query;
@@ -817,6 +822,10 @@ exports.listMeetings = async (req, res) => {
       }
     }
     if (Object.keys(range).length) query.meetingAt = range;
+    if (q.meetingType !== undefined && q.meetingType !== '') {
+      if (!H.MEETING_TYPES.includes(q.meetingType)) return bad(res, 'meetingType must be CLIENT or HOTEL');
+      query.meetingType = q.meetingType; // before paging, so totalItems counts only matches
+    }
     const search = typeof q.search === 'string' ? q.search.trim() : '';
     if (search) {
       const rx = new RegExp(escapeRegex(search), 'i');
@@ -972,6 +981,9 @@ async function readEntry(body, existing) {
   if (description.error) return description;
   const startAt = parseDateTime(body.startAt !== undefined ? body.startAt : existing?.startAt);
   if (!startAt) return { error: 'startAt must be a date and time' };
+  const type = H.readMeetingType(body);
+  if (type.error) return type;
+  if (type.value !== undefined) out.meetingType = type.value;
   return { value: { ...out, title: title.value, description: description.value, startAt } };
 }
 

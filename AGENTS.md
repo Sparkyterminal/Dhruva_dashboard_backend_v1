@@ -400,6 +400,8 @@ else, **including ADMIN**.
 - **Creator-only** (`createdBy` = caller, else 403): delete hotel (also 409 `IN_USE` while meetings,
   calendar entries or leads refer to it), delete contact, delete meeting, edit/delete calendar entry.
   Document delete and removing a meeting file: uploader only. Hotel `nameKey` is unique (409 `DUPLICATE`).
+- Meetings and calendar entries have `meetingType` `CLIENT`/`HOTEL` (`null` on older records, never auto-filled;
+  a POST without it is still accepted for one release). `GET /meetings?meetingType=` filters before paging.
 - Responses: meetings, entries and leads carry `hotel: {_id, name}`; create/update return the saved record
   (top level + wrapper key). Exact shapes: contract §10.
 - Files: presigned PUT to the private bucket under `hotels/<userId>/…` (same bucket as Everyday Expenses).
@@ -507,8 +509,8 @@ for simple date fields.
 | Hotel | `Hotel` (coll `hotels`) | `name, nameKey` (**unique**; trimmed, spaces collapsed, lower-case), `address, locationUrl, createdBy, updatedBy` |
 | Hotel | `HotelContact` (coll `hotelcontacts`) | `hotelId, name, designation, phone, email` (phone or email required) |
 | Hotel | `HotelDocument` (coll `hoteldocuments`) | one row per hotel-owned file: `hotelId, key` (unique), `name, size, contentType, kind DOCUMENT/TRANSCRIPT/AUDIO, uploadedBy, uploadedAt` |
-| Hotel | `HotelMeeting` (coll `hotelmeetings`) | `hotelId, title, meetingAt, summary, transcript, files[]` (file `_id` = `fileId`) |
-| Hotel | `HotelCalendarEntry` (coll `hotelcalendarentries`) | `hotelId, title, description, startAt` |
+| Hotel | `HotelMeeting` (coll `hotelmeetings`) | `hotelId, title, meetingAt, meetingType CLIENT/HOTEL (optional, no default), summary, transcript, files[]` (file `_id` = `fileId`) |
+| Hotel | `HotelCalendarEntry` (coll `hotelcalendarentries`) | `hotelId, title, description, startAt, meetingType CLIENT/HOTEL (optional, no default)` |
 | Hotel | `HotelLead` (coll `hotelleads`) | `hotelId, status Inprogress/Confirmed/Cancelled, assignedTo→user, startDate/endDate (STRING YYYY-MM-DD), estimatedBudget, converted, convertedAt, clientDetails, eventTypeDetails, notes` |
 
 All Hotel models live in `Modals/Hotel/index.js` and carry `createdBy`, `updatedBy` (→ `user`) and timestamps.
@@ -610,7 +612,7 @@ Fix these only when asked. Don't "fix" them silently as part of an unrelated tas
    author or agent, the files touched, and what changed and why. One row per logical change.
    Also update the "Last verified" line below.
 
-_Last verified against code: **2026-12-01** (smoke check OK; Hotels tested against a local throwaway MongoDB, 140 checks)._
+_Last verified against code: **2026-12-01** (smoke check OK; Hotels tested against a local throwaway MongoDB: 156 checks + 39 meeting-type checks)._
 
 ## 14. Change log
 
@@ -618,6 +620,7 @@ Newest first. Use the format: `| date | who | files | summary |`
 
 | Date | Who | Files | Summary |
 |---|---|---|---|
+| 2026-12-01 | Claude (agent) | `Modals/Hotel`, `utils/hotel.js`, `Controlers/Hotel`, `Routes/Hotel/HOTEL_CONTRACT.md`, `AGENTS.md` | **Hotels meeting type** (MEETING_TYPE_BACKEND.md): optional `meetingType` `CLIENT`/`HOTEL` on `hotelmeetings` and `hotelcalendarentries`, no default and no migration (old records read as `null`). Invalid value on POST/PUT → `400 "Choose client meeting or hotel meeting."`; PUT without it keeps the stored value. Returned by the meetings list, meeting read and calendar list. `GET /hotel/meetings?meetingType=` filters before paging and combines with the other filters. **Transition choice:** a POST with no type is still accepted (saved untyped) so old cached apps keep working while the backend ships first; tighten to required later. Tests on a local MongoDB: the spec's worked example and edge cases (39 checks), and the existing 156 Hotels checks still pass. Not deployed yet. |
 | 2026-12-01 | Claude (agent) | `Controlers/Hotel`, `Routes/Hotel/HOTEL_CONTRACT.md`, `AGENTS.md` | **Hotels spec, final version** (HOTEL_BACKEND (1).md, "matches the frontend as built"): meetings, calendar entries and leads now carry `hotel: {_id, id, name}`; files carry `_id` (= `fileId`); create/update return the saved record at the top level **and** under the old wrapper key (`hotel`, `contact`, `meeting`, `entry`, `lead`), so both shapes work. GET shapes unchanged. Already met before: lead list has every field, server-set `convertedAt`, an unchanged assignee who lost access is accepted on edit, kept meeting files keep `uploadedBy`, `GET /department/all` gives every department with `id`/`name`. The optional orphan-upload cleanup job (spec §9) is not built. Tests: 156 checks on a local MongoDB (140 + 16 new). **Deployed 2026-12-01**; see the live check below. |
 | 2026-12-01 | Claude (agent) | `Controlers/SpreadsheetWorkbook` (`getClientLeadsExcel`), `AGENTS.md` | **Fixed `GET /client-leads/excel`** (401 without a token, 400 with one since it was added): Express 5's `req.query` is a getter that re-parses the URL, so the handler's `req.query.module = …` was lost. It now shadows `req.query` with an own property. Tested on a local MongoDB (6 checks: empty GET, PUT, query can't override the module, same data as `?module=client-leads`, stale-version 409, other modules still need auth). **Deployed 2026-12-01**; see the live check below. **Pattern to remember:** never assign to `req.query` in Express 5. |
 | 2026-12-01 | Claude (agent) | AWS account (Service Quotas), `AGENTS.md` | Live check of every module's read endpoints (all 200 when called one at a time) and of the files bucket (settings, Lambda permissions per prefix, real presign → PUT → signed GET round trip; test object deleted). Found the account's Lambda concurrency limit is **10** (default 1000): more than 10 simultaneous requests get an instant 503. On the owner's go-ahead, requested an increase to 1000 (Service Quotas request `4af50d6a7cf748009c6baa6bf02a3936vLUWZD0M`, PENDING). Also found that `GET /client-leads/excel` is broken (the old Express 5 `req.query` assignment bug; `?module=client-leads` works); not fixed. |

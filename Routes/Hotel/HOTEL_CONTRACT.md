@@ -88,6 +88,7 @@ Delete: only the user who uploaded the file. A meeting file is removed through t
 | `hotelId` | required |
 | `title` | required, ≤ 150 ("what meeting") |
 | `meetingAt` | required, ISO date-time |
+| `meetingType` | `CLIENT` (Client meeting) or `HOTEL` (Hotel meeting). See "Meeting type" in §10 |
 | `summary` | optional text, ≤ 10 000 |
 | `transcript` | optional text, ≤ 200 000 |
 | `files` | up to 10 |
@@ -96,7 +97,8 @@ Edit: any MEMBER. **Delete: creator only** (`403` otherwise, including the Owner
 On edit, a member may add files but may remove only files they uploaded themselves (`403`). No transcription or summarising is done anywhere.
 
 ### 3.6 `hotelcalendarentries`
-`hotelId` (required), `title` (required, ≤ 150), `description` (optional, ≤ 500), `startAt` (required).
+`hotelId` (required), `title` (required, ≤ 150), `description` (optional, ≤ 500), `startAt` (required),
+`meetingType` (`CLIENT` / `HOTEL`, see "Meeting type" in §10).
 **Edit and delete: creator only** (`403`). Everyone with `MEMBER` or `VIEWER` sees all entries.
 
 ### 3.7 `hotelleads` (mirrors `client-leads`)
@@ -268,9 +270,9 @@ GET responses use only the wrapper (table below).
 | `GET /hotel/hotels/:id/documents` | `{ documents: [file + source (+ meetingId, meetingTitle, meetingAt)] }` |
 | `POST /hotel/hotels/:id/documents` | `201 { documents: [file + source:"HOTEL"] }` |
 | `GET /hotel/meetings` | `{ items, totalItems, page, limit }` — items **without `transcript`** (it can be 200 000 characters); each has `hasTranscript` |
-| `GET /hotel/meetings/:id` | `{ meeting: { id, hotelId, hotel, title, meetingAt, summary, transcript, hasTranscript, files[] } }` |
+| `GET /hotel/meetings/:id` | `{ meeting: { id, hotelId, hotel, title, meetingAt, meetingType, summary, transcript, hasTranscript, files[] } }` |
 | `POST` / `PUT /hotel/meetings[/:id]` | saved meeting + `meeting` |
-| `GET /hotel/calendar` | `{ entries: [ { id, hotelId, hotel, title, description, startAt, … } ] }` sorted by `startAt` |
+| `GET /hotel/calendar` | `{ entries: [ { id, hotelId, hotel, title, description, startAt, meetingType, … } ] }` sorted by `startAt` |
 | calendar `POST` / `PUT` | saved entry + `entry` |
 | `GET /hotel/leads` | `{ data: [lead], summary: { totalEstimatedBudget, totalConvertedBudget, estimatedLeadsCount, convertedLeadsCount } }`, newest first. Each lead has every field: `{ id, _id, hotelId, hotel, status, assignedTo: {userId,name}|null, startDate, endDate, estimatedBudget, converted, convertedAt, clientDetails, eventTypeDetails, notes, createdBy, updatedBy, createdAt, updatedAt }` |
 | leads `POST`, `PUT` | saved lead + `lead` |
@@ -295,7 +297,8 @@ A file is `{ _id, fileId, key, name, size, contentType, kind, uploadedBy: {userI
   A `convertedAt` sent by the client is ignored. `estimatedBudget` may be a number or a numeric string. `convertedAt` keeps its first value while the
   lead stays converted.
 - `GET /hotel/meetings` `from`/`to`: `YYYY-MM-DD` (IST days, inclusive) or an ISO date-time. `limit` default 20, max 100.
-  `search` matches title and summary.
+  `search` matches title and summary. `meetingType=CLIENT|HOTEL` filters before paging (`totalItems` counts only
+  matches); any other value → `400`. All filters combine.
 - `GET /hotel/calendar`: `from`/`to` are optional; without them every entry is returned (max 5000).
 - `GET /hotel/leads` `month` / `startDate` / `endDate` compare against the lead's `startDate`; `startDate` alone or
   `endDate` alone is an open range.
@@ -304,6 +307,18 @@ A file is `{ _id, fileId, key, name, size, contentType, kind, uploadedBy: {userI
   2026-12-01 that is all 42; none are inactive or archived).
 - **Data cutoff (`utils/dataCutoff.js`) does not apply** to Hotels: it is a new section, and the worked example
   requires leads without a `startDate` to count.
+
+### Meeting type (MEETING_TYPE_BACKEND.md, 2026-12-01)
+- `meetingType` on meetings and calendar entries: `"CLIENT"` or `"HOTEL"`. Every read returns it; it is `null`
+  for records saved before the field existed. Those are never auto-filled (no schema default, no migration) and
+  read, edit, delete and file handling work as before.
+- `POST`: `meetingType` must be `CLIENT` or `HOTEL` → else `400 { "message": "Choose client meeting or hotel meeting." }`.
+  **Transition:** a `POST` with no `meetingType` (missing or `null`) is still accepted and saved with no type, so
+  an old cached copy of the app keeps working for this release. Make it required on `POST` once the new app is out.
+- `PUT`: if `meetingType` is sent it must be `CLIENT` or `HOTEL` (same `400`); not sent (or `null`) keeps the stored
+  value. It cannot be cleared back to "no type".
+- Permissions unchanged: any member edits a meeting; only the creator edits a calendar entry.
+- `GET /hotel/meetings?meetingType=` without a value (or omitted) returns all meetings, including untyped ones.
 
 ### Files
 - Stored in the existing private bucket (`BILLS_BUCKET`, public access blocked, AES256, TLS-only, CORS `PUT`/`GET`

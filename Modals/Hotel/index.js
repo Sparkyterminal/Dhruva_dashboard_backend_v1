@@ -72,6 +72,8 @@ const meetingSchema = new Schema(
     hotelId: { type: ObjectId, ref: 'Hotel', required: true },
     title: { type: String, required: true },
     meetingAt: { type: Date, required: true },
+    /** CLIENT | HOTEL. Optional on purpose, no default: older records have none (MEETING_TYPE_BACKEND.md). */
+    meetingType: { type: String, enum: ['CLIENT', 'HOTEL'] },
     summary: { type: String, default: '' },
     transcript: { type: String, default: '' },
     files: { type: [meetingFileSchema], default: [] },
@@ -89,6 +91,8 @@ const calendarSchema = new Schema(
     title: { type: String, required: true },
     description: { type: String, default: '' },
     startAt: { type: Date, required: true },
+    /** CLIENT | HOTEL. Optional on purpose, no default: older records have none (MEETING_TYPE_BACKEND.md). */
+    meetingType: { type: String, enum: ['CLIENT', 'HOTEL'] },
     ...audit,
   },
   { timestamps: true, collection: 'hotelcalendarentries' }

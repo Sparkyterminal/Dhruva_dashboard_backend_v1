@@ -118,8 +118,32 @@ function safeFileName(name) {
   return cleaned || 'file';
 }
 
+/**
+ * Meeting type of a meeting or calendar entry (MEETING_TYPE_BACKEND.md).
+ * Records saved before the field existed have none; they are never auto-filled.
+ */
+const MEETING_TYPES = ['CLIENT', 'HOTEL'];
+const MEETING_TYPE_MESSAGE = 'Choose client meeting or hotel meeting.';
+
+/**
+ * Reads `meetingType` from a create/update body.
+ * Not sent (undefined/null): keeps the stored value on update, "no type" on create
+ * (old cached apps don't send it yet; make it required on create once they are gone).
+ * Anything else must be CLIENT or HOTEL.
+ * → { value } (value undefined = leave as is) or { error }
+ */
+function readMeetingType(body) {
+  const v = body?.meetingType;
+  if (v === undefined || v === null) return { value: undefined };
+  if (!MEETING_TYPES.includes(v)) return { error: MEETING_TYPE_MESSAGE };
+  return { value: v };
+}
+
 module.exports = {
   ACCESS,
+  MEETING_TYPES,
+  MEETING_TYPE_MESSAGE,
+  readMeetingType,
   hotelAccessOf,
   loadHotelAccess,
   hotelNameKey,
