@@ -189,7 +189,7 @@
           "S3Bucket": {
             "Ref": "ServerlessDeploymentBucket"
           },
-          "S3Key": "serverless/dashboard/dev/1796127210934-2026-12-01T12:13:30.934Z/api.zip"
+          "S3Key": "serverless/dashboard/dev/1796207169551-2026-12-02T10:26:09.551Z/api.zip"
         },
         "Handler": "handler.handler",
         "Runtime": "nodejs18.x",
@@ -216,14 +216,14 @@
         "ApiLogGroup"
       ]
     },
-    "ApiLambdaVersionphc4CzF0ixyDjObENDysMc1HROhVMuS40evgF0KU": {
+    "ApiLambdaVersionZrQjZ2DV7edgyvryhBTFlbJWkAUNOwhnbkENJWX0bM": {
       "Type": "AWS::Lambda::Version",
       "DeletionPolicy": "Retain",
       "Properties": {
         "FunctionName": {
           "Ref": "ApiLambdaFunction"
         },
-        "CodeSha256": "KISKMTPfRbVj59ewa13SnfWLxLn3+n4Bng5h/T+Btps="
+        "CodeSha256": "Ap2uPgDw2yfTHbbDfBKKpgfu5r11kuKj7tXpRTgSLhs="
       }
     },
     "HttpApi": {
@@ -440,7 +440,7 @@
     "ApiLambdaFunctionQualifiedArn": {
       "Description": "Current Lambda function version",
       "Value": {
-        "Ref": "ApiLambdaVersionphc4CzF0ixyDjObENDysMc1HROhVMuS40evgF0KU"
+        "Ref": "ApiLambdaVersionZrQjZ2DV7edgyvryhBTFlbJWkAUNOwhnbkENJWX0bM"
       },
       "Export": {
         "Name": "sls-dashboard-dev-ApiLambdaFunctionQualifiedArn"
