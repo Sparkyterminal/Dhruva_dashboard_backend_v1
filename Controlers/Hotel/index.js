@@ -26,6 +26,7 @@ const {
   HotelMeeting,
   HotelCalendarEntry,
   HotelLead,
+  HotelNote,
 } = require('../../Modals/Hotel');
 
 const QUERY_MAX_MS = 20000;
@@ -596,7 +597,11 @@ exports.deleteHotel = async (req, res) => {
     }
     const docs = await HotelDocument.find({ hotelId: hotel._id }).select('key').lean();
     await Hotel.deleteOne({ _id: hotel._id });
-    await Promise.all([HotelContact.deleteMany({ hotelId: hotel._id }), HotelDocument.deleteMany({ hotelId: hotel._id })]);
+    await Promise.all([
+      HotelContact.deleteMany({ hotelId: hotel._id }),
+      HotelDocument.deleteMany({ hotelId: hotel._id }),
+      HotelNote.deleteMany({ hotelId: hotel._id }), // notes never block a delete
+    ]);
     await billStorage.deleteBills(docs.map((d) => d.key));
     return res.status(STATUS.SUCCESS).json({ message: 'Hotel deleted', id: String(hotel._id) });
   } catch (error) {
@@ -765,6 +770,93 @@ exports.deleteDocument = async (req, res) => {
     return res.status(STATUS.SUCCESS).json({ message: 'Document deleted', fileId: String(doc._id) });
   } catch (error) {
     return serverError(res, 'deleteDocument', error);
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Notes (HOTEL_NOTES_BACKEND.md): read MEMBER/VIEWER, add + edit any MEMBER, delete creator only
+// ---------------------------------------------------------------------------
+
+/** Plain text, no length limit: trimmed at the ends only, inner spacing and line breaks kept. */
+function readNoteText(body) {
+  const text = typeof body?.text === 'string' ? body.text.trim() : '';
+  return text ? { value: text } : { error: 'Write the note.' };
+}
+
+async function formatNote(n) {
+  const names = await nameMap([n.createdBy, n.updatedBy]);
+  return { ...base(n, names), hotelId: String(n.hotelId), text: n.text };
+}
+
+/** GET /hotel/hotels/:id/notes → { notes } (oldest first; the app sorts itself) */
+exports.listNotes = async (req, res) => {
+  try {
+    const hotel = await findHotel(req, res, req.params.id);
+    if (!hotel) return;
+    const notes = await HotelNote.find({ hotelId: hotel._id }).sort({ createdAt: 1, _id: 1 }).lean().maxTimeMS(QUERY_MAX_MS);
+    const names = await nameMap(idsOf(notes, ['createdBy', 'updatedBy']));
+    return res.status(STATUS.SUCCESS).json({
+      notes: notes.map((n) => ({ ...base(n, names), hotelId: String(n.hotelId), text: n.text })),
+    });
+  } catch (error) {
+    return serverError(res, 'listNotes', error);
+  }
+};
+
+/** POST /hotel/hotels/:id/notes { text } → 201 { note } (createdAt = updatedAt = server time) */
+exports.createNote = async (req, res) => {
+  try {
+    const hotel = await findHotel(req, res, req.params.id);
+    if (!hotel) return;
+    const text = readNoteText(req.body);
+    if (text.error) return bad(res, text.error);
+    const me = req.hotelUser.objectId;
+    const note = await HotelNote.create({ hotelId: hotel._id, text: text.value, createdBy: me, updatedBy: me });
+    return res.status(STATUS.CREATED).json({ note: await formatNote(note.toObject()) });
+  } catch (error) {
+    return serverError(res, 'createNote', error);
+  }
+};
+
+async function findNote(res, id) {
+  if (!isObjectId(id)) {
+    notFound(res, 'Note not found');
+    return null;
+  }
+  const n = await HotelNote.findById(id).lean();
+  if (!n) notFound(res, 'Note not found');
+  return n;
+}
+
+/** PUT /hotel/notes/:noteId { text } (any MEMBER). Only text/updatedAt/updatedBy change. */
+exports.updateNote = async (req, res) => {
+  try {
+    const note = await findNote(res, req.params.noteId);
+    if (!note) return;
+    const text = readNoteText(req.body);
+    if (text.error) return bad(res, text.error);
+    const updated = await HotelNote.findByIdAndUpdate(
+      note._id,
+      { $set: { text: text.value, updatedBy: req.hotelUser.objectId } },
+      { new: true }
+    ).lean();
+    if (!updated) return notFound(res, 'Note not found');
+    return res.status(STATUS.SUCCESS).json({ note: await formatNote(updated) });
+  } catch (error) {
+    return serverError(res, 'updateNote', error);
+  }
+};
+
+/** DELETE /hotel/notes/:noteId (creator only, incl. against the Owner) */
+exports.deleteNote = async (req, res) => {
+  try {
+    const note = await findNote(res, req.params.noteId);
+    if (!note) return;
+    if (!isCreator(note, req.hotelUser)) return forbidden(res, 'Only the person who wrote this note can delete it.');
+    await HotelNote.deleteOne({ _id: note._id });
+    return res.status(STATUS.SUCCESS).json({ message: 'Note deleted', id: String(note._id) });
+  } catch (error) {
+    return serverError(res, 'deleteNote', error);
   }
 };
 

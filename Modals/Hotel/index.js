@@ -7,6 +7,7 @@
  *   HotelMeeting        → hotelmeetings         (files embedded; each file's _id is its fileId)
  *   HotelCalendarEntry  → hotelcalendarentries
  *   HotelLead           → hotelleads
+ *   HotelNote           → hotelnotes            (free-text notes, Notes tab)
  *
  * Every record has createdBy/updatedBy (user ids) and createdAt/updatedAt (timestamps).
  */
@@ -100,6 +101,16 @@ const calendarSchema = new Schema(
 calendarSchema.index({ startAt: 1 });
 calendarSchema.index({ hotelId: 1, startAt: 1 });
 
+/** Hotel notes (HOTEL_NOTES_BACKEND.md). `text` has NO maximum length on purpose. createdAt is set once by timestamps. */
+const noteSchema = new Schema(
+  {
+    hotelId: { type: ObjectId, ref: 'Hotel', required: true, index: true },
+    text: { type: String, required: true },
+    ...audit,
+  },
+  { timestamps: true, collection: 'hotelnotes' }
+);
+
 const leadSchema = new Schema(
   {
     hotelId: { type: ObjectId, ref: 'Hotel', required: true, index: true },
@@ -128,4 +139,5 @@ module.exports = {
   HotelMeeting: mongoose.model('HotelMeeting', meetingSchema),
   HotelCalendarEntry: mongoose.model('HotelCalendarEntry', calendarSchema),
   HotelLead: mongoose.model('HotelLead', leadSchema),
+  HotelNote: mongoose.model('HotelNote', noteSchema),
 };

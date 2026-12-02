@@ -308,6 +308,20 @@ A file is `{ _id, fileId, key, name, size, contentType, kind, uploadedBy: {userI
 - **Data cutoff (`utils/dataCutoff.js`) does not apply** to Hotels: it is a new section, and the worked example
   requires leads without a `startDate` to count.
 
+### Notes (HOTEL_NOTES_BACKEND.md, 2026-12-02)
+- Collection `hotelnotes`: `hotelId`, `text`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`. Not part of
+  `GET /hotel/hotels/:id` (unchanged).
+- `GET /hotel/hotels/:id/notes` (MEMBER, VIEWER) → `{ notes: [ … ] }`, oldest first.
+- `POST /hotel/hotels/:id/notes { text }` (MEMBER) → `201 { note }`. `PUT /hotel/notes/:noteId { text }` (**any** MEMBER)
+  → `200 { note }`. `DELETE /hotel/notes/:noteId` (**creator only**, also against the Owner:
+  `403 "Only the person who wrote this note can delete it."`) → `200 { message, id }`. Unknown hotel/note → `404`.
+- Note: `{ _id, id, hotelId, text, createdAt, createdBy: { userId, name }, updatedAt, updatedBy: { userId, name } }`.
+  `createdAt` and `updatedAt` are the same instant on create; `createdAt`, `createdBy` and `hotelId` in a body are ignored.
+- `text`: trimmed at both ends only (line breaks and inner spaces kept), stored as plain text; blank, missing or not a
+  string → `400 { "message": "Write the note." }`. **No length limit** in the schema or validation. The request
+  limit is what AWS allows: about 6 MB per request on Lambda (10 MB on HTTP API), so notes up to roughly 5–6 MB.
+- Hotel delete also deletes its notes; notes never cause `409 IN_USE`.
+
 ### Meeting type (MEETING_TYPE_BACKEND.md, 2026-12-01)
 - `meetingType` on meetings and calendar entries: `"CLIENT"` or `"HOTEL"`. Every read returns it; it is `null`
   for records saved before the field existed. Those are never auto-filled (no schema default, no migration) and

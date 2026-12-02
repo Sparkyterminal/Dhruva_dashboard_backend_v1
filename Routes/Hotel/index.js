@@ -26,6 +26,8 @@ router.post('/hotels', member, c.createHotel);
 router.get('/hotels/:id/documents', read, c.listDocuments);
 router.post('/hotels/:id/documents', member, c.addDocuments);
 router.post('/hotels/:id/contacts', member, c.createContact);
+router.get('/hotels/:id/notes', read, c.listNotes);
+router.post('/hotels/:id/notes', member, c.createNote);
 router.get('/hotels/:id', read, c.getHotel);
 router.put('/hotels/:id', member, c.updateHotel);
 router.delete('/hotels/:id', member, c.deleteHotel);
@@ -34,6 +36,10 @@ router.put('/contacts/:contactId', member, c.updateContact);
 router.delete('/contacts/:contactId', member, c.deleteContact);
 
 router.delete('/documents/:fileId', member, c.deleteDocument);
+
+// Notes (HOTEL_NOTES_BACKEND.md): edit any MEMBER, delete creator only
+router.put('/notes/:noteId', member, c.updateNote);
+router.delete('/notes/:noteId', member, c.deleteNote);
 
 // Meetings (§3.5)
 router.get('/meetings', read, c.listMeetings);

@@ -400,6 +400,8 @@ else, **including ADMIN**.
 - **Creator-only** (`createdBy` = caller, else 403): delete hotel (also 409 `IN_USE` while meetings,
   calendar entries or leads refer to it), delete contact, delete meeting, edit/delete calendar entry.
   Document delete and removing a meeting file: uploader only. Hotel `nameKey` is unique (409 `DUPLICATE`).
+- Notes: GET/POST `/hotels/:id/notes` (read MEMBER/VIEWER, add MEMBER), PUT `/notes/:noteId` (any MEMBER),
+  DELETE `/notes/:noteId` (creator only). `text` has no length limit; hotel delete removes notes, never blocks on them.
 - Meetings and calendar entries have `meetingType` `CLIENT`/`HOTEL` (`null` on older records, never auto-filled;
   a POST without it is still accepted for one release). `GET /meetings?meetingType=` filters before paging.
 - Responses: meetings, entries and leads carry `hotel: {_id, name}`; create/update return the saved record
@@ -511,6 +513,7 @@ for simple date fields.
 | Hotel | `HotelDocument` (coll `hoteldocuments`) | one row per hotel-owned file: `hotelId, key` (unique), `name, size, contentType, kind DOCUMENT/TRANSCRIPT/AUDIO, uploadedBy, uploadedAt` |
 | Hotel | `HotelMeeting` (coll `hotelmeetings`) | `hotelId, title, meetingAt, meetingType CLIENT/HOTEL (optional, no default), summary, transcript, files[]` (file `_id` = `fileId`) |
 | Hotel | `HotelCalendarEntry` (coll `hotelcalendarentries`) | `hotelId, title, description, startAt, meetingType CLIENT/HOTEL (optional, no default)` |
+| Hotel | `HotelNote` (coll `hotelnotes`) | `hotelId, text` (**no maxlength** on purpose). Deleted with the hotel |
 | Hotel | `HotelLead` (coll `hotelleads`) | `hotelId, status Inprogress/Confirmed/Cancelled, assignedTo→user, startDate/endDate (STRING YYYY-MM-DD), estimatedBudget, converted, convertedAt, clientDetails, eventTypeDetails, notes` |
 
 All Hotel models live in `Modals/Hotel/index.js` and carry `createdBy`, `updatedBy` (→ `user`) and timestamps.
@@ -612,7 +615,7 @@ Fix these only when asked. Don't "fix" them silently as part of an unrelated tas
    author or agent, the files touched, and what changed and why. One row per logical change.
    Also update the "Last verified" line below.
 
-_Last verified against code: **2026-12-01** (smoke check OK; Hotels tested against a local throwaway MongoDB: 156 checks + 39 meeting-type checks)._
+_Last verified against code: **2026-12-02** (smoke check OK; Hotels tested against a local throwaway MongoDB: 156 checks + 39 meeting-type + 34 notes checks)._
 
 ## 14. Change log
 
@@ -620,6 +623,7 @@ Newest first. Use the format: `| date | who | files | summary |`
 
 | Date | Who | Files | Summary |
 |---|---|---|---|
+| 2026-12-02 | Claude (agent) | `Modals/Hotel` (`HotelNote`), `Controlers/Hotel`, `Routes/Hotel/index.js`, `Routes/Hotel/HOTEL_CONTRACT.md`, `AGENTS.md` | **Hotel notes** (HOTEL_NOTES_BACKEND.md), purely additive: collection `hotelnotes`; GET/POST `/hotel/hotels/:id/notes`, PUT/DELETE `/hotel/notes/:noteId`. Read MEMBER/VIEWER, add and edit any MEMBER, delete creator only. Text trimmed at the ends, blank → 400 "Write the note.", no length limit (Lambda's ~6 MB request cap is the real ceiling). Server-set `createdAt` = `updatedAt` on create; edit changes only text/updatedAt/updatedBy. Hotel delete removes its notes and is not blocked by them; `GET /hotel/hotels/:id` unchanged. Tests on a local MongoDB: all 12 worked-example rows plus edge cases (34 checks, incl. a 400 000-character and a 5 MB note); the 156 Hotels and 39 meeting-type checks still pass. Not deployed yet. |
 | 2026-12-01 | Claude (agent) | `Modals/Hotel`, `utils/hotel.js`, `Controlers/Hotel`, `Routes/Hotel/HOTEL_CONTRACT.md`, `AGENTS.md` | **Hotels meeting type** (MEETING_TYPE_BACKEND.md): optional `meetingType` `CLIENT`/`HOTEL` on `hotelmeetings` and `hotelcalendarentries`, no default and no migration (old records read as `null`). Invalid value on POST/PUT → `400 "Choose client meeting or hotel meeting."`; PUT without it keeps the stored value. Returned by the meetings list, meeting read and calendar list. `GET /hotel/meetings?meetingType=` filters before paging and combines with the other filters. **Transition choice:** a POST with no type is still accepted (saved untyped) so old cached apps keep working while the backend ships first; tighten to required later. Tests on a local MongoDB: the spec's worked example and edge cases (39 checks), and the existing 156 Hotels checks still pass. **Deployed 2026-12-01** (f3bd86e). Live, read-only as Owner: health 200; meetings list 200 (1 existing untyped meeting, so `CLIENT`/`HOTEL` filters return 0, as intended); `meetingType=OTHER` 400; calendar 200; user without access 403. |
 | 2026-12-01 | Claude (agent) | `Controlers/Hotel`, `Routes/Hotel/HOTEL_CONTRACT.md`, `AGENTS.md` | **Hotels spec, final version** (HOTEL_BACKEND (1).md, "matches the frontend as built"): meetings, calendar entries and leads now carry `hotel: {_id, id, name}`; files carry `_id` (= `fileId`); create/update return the saved record at the top level **and** under the old wrapper key (`hotel`, `contact`, `meeting`, `entry`, `lead`), so both shapes work. GET shapes unchanged. Already met before: lead list has every field, server-set `convertedAt`, an unchanged assignee who lost access is accepted on edit, kept meeting files keep `uploadedBy`, `GET /department/all` gives every department with `id`/`name`. The optional orphan-upload cleanup job (spec §9) is not built. Tests: 156 checks on a local MongoDB (140 + 16 new). **Deployed 2026-12-01**; see the live check below. |
 | 2026-12-01 | Claude (agent) | `Controlers/SpreadsheetWorkbook` (`getClientLeadsExcel`), `AGENTS.md` | **Fixed `GET /client-leads/excel`** (401 without a token, 400 with one since it was added): Express 5's `req.query` is a getter that re-parses the URL, so the handler's `req.query.module = …` was lost. It now shadows `req.query` with an own property. Tested on a local MongoDB (6 checks: empty GET, PUT, query can't override the module, same data as `?module=client-leads`, stale-version 409, other modules still need auth). **Deployed 2026-12-01**; see the live check below. **Pattern to remember:** never assign to `req.query` in Express 5. |
