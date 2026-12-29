@@ -236,7 +236,7 @@
                 "S3Bucket": {
                   "Ref": "ServerlessDeploymentBucket"
                 },
-                "S3Key": "serverless/dashboard/dev/1796207169551-2026-12-02T10:26:09.551Z/api.zip"
+                "S3Key": "serverless/dashboard/dev/1798527844092-2026-12-29T07:04:04.092Z/api.zip"
               },
               "Handler": "handler.handler",
               "Runtime": "nodejs18.x",
@@ -263,14 +263,14 @@
               "ApiLogGroup"
             ]
           },
-          "ApiLambdaVersionZrQjZ2DV7edgyvryhBTFlbJWkAUNOwhnbkENJWX0bM": {
+          "ApiLambdaVersiondAh1dwL6ueCC0x7SzG8O8s4KgCP7f9snrinnXrFFwg": {
             "Type": "AWS::Lambda::Version",
             "DeletionPolicy": "Retain",
             "Properties": {
               "FunctionName": {
                 "Ref": "ApiLambdaFunction"
               },
-              "CodeSha256": "Ap2uPgDw2yfTHbbDfBKKpgfu5r11kuKj7tXpRTgSLhs="
+              "CodeSha256": "teXminLro3bWJhkiS3KdXl6puTon94UL1F7OAx/ks8s="
             }
           },
           "HttpApi": {
@@ -484,7 +484,7 @@
           "ApiLambdaFunctionQualifiedArn": {
             "Description": "Current Lambda function version",
             "Value": {
-              "Ref": "ApiLambdaVersionZrQjZ2DV7edgyvryhBTFlbJWkAUNOwhnbkENJWX0bM"
+              "Ref": "ApiLambdaVersiondAh1dwL6ueCC0x7SzG8O8s4KgCP7f9snrinnXrFFwg"
             },
             "Export": {
               "Name": "sls-dashboard-dev-ApiLambdaFunctionQualifiedArn"
@@ -646,7 +646,7 @@
         "timeout": 29,
         "runtime": "nodejs18.x",
         "vpc": {},
-        "versionLogicalId": "ApiLambdaVersionZrQjZ2DV7edgyvryhBTFlbJWkAUNOwhnbkENJWX0bM"
+        "versionLogicalId": "ApiLambdaVersiondAh1dwL6ueCC0x7SzG8O8s4KgCP7f9snrinnXrFFwg"
       }
     },
     "resources": {
@@ -757,7 +757,7 @@
           "!PAYLOAD_EXAMPLES.md"
         ],
         "artifactsS3KeyDirname": "serverless/dashboard/dev/code-artifacts",
-        "artifactDirectoryName": "serverless/dashboard/dev/1796207169551-2026-12-02T10:26:09.551Z"
+        "artifactDirectoryName": "serverless/dashboard/dev/1798527844092-2026-12-29T07:04:04.092Z"
       }
     },
     "layers": {},
@@ -765,7 +765,7 @@
   },
   "package": {
     "individually": true,
-    "artifactDirectoryName": "serverless/dashboard/dev/1796207169551-2026-12-02T10:26:09.551Z",
+    "artifactDirectoryName": "serverless/dashboard/dev/1798527844092-2026-12-29T07:04:04.092Z",
     "artifact": ""
   }
 }
