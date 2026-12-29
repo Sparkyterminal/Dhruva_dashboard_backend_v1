@@ -263,7 +263,7 @@ GET responses use only the wrapper (table below).
 
 | Call | Response |
 |---|---|
-| `GET /hotel/hotels` | `{ hotels: [ { id, name, address, locationUrl, contactCount, meetingCount, … } ] }` |
+| `GET /hotel/hotels` | `{ hotels: [ { id, name, address, locationUrl, contactCount, meetingCount, documentCount, … } ] }`. `documentCount` (built 2026-12-29) = own documents + every meeting file, always equal to the length of `GET /hotel/hotels/:id/documents`; `0` when none |
 | `GET /hotel/hotels/:id` | `{ hotel: { …, contacts: [contact] } }` |
 | `POST` / `PUT /hotel/hotels[/:id]` | saved hotel + `hotel` (`201` on create) |
 | contacts `POST` / `PUT` | saved contact `{ id, hotelId, name, designation, phone, email, … }` + `contact` |

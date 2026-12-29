@@ -507,13 +507,31 @@ exports.listHotels = async (req, res) => {
       ids.length
         ? Model.aggregate([{ $match: { hotelId: { $in: ids } } }, { $group: { _id: '$hotelId', n: { $sum: 1 } } }])
         : [];
-    const [contacts, meetings] = await Promise.all([countBy(HotelContact), countBy(HotelMeeting)]);
+    // documentCount = own documents + every meeting file, i.e. the length of GET /hotels/:id/documents
+    const meetingFiles = ids.length
+      ? HotelMeeting.aggregate([
+          { $match: { hotelId: { $in: ids } } },
+          { $group: { _id: '$hotelId', n: { $sum: { $size: { $ifNull: ['$files', []] } } } } },
+        ])
+      : [];
+    const [contacts, meetings, docs, mFiles] = await Promise.all([
+      countBy(HotelContact),
+      countBy(HotelMeeting),
+      countBy(HotelDocument),
+      meetingFiles,
+    ]);
     const cMap = new Map(contacts.map((c) => [String(c._id), c.n]));
     const mMap = new Map(meetings.map((m) => [String(m._id), m.n]));
+    const dMap = new Map(docs.map((d) => [String(d._id), d.n]));
+    for (const f of mFiles) dMap.set(String(f._id), (dMap.get(String(f._id)) || 0) + f.n);
     const names = await nameMap(idsOf(hotels, ['createdBy', 'updatedBy']));
     return res.status(STATUS.SUCCESS).json({
       hotels: hotels.map((h) =>
-        formatHotel(h, names, { contactCount: cMap.get(String(h._id)) || 0, meetingCount: mMap.get(String(h._id)) || 0 })
+        formatHotel(h, names, {
+          contactCount: cMap.get(String(h._id)) || 0,
+          meetingCount: mMap.get(String(h._id)) || 0,
+          documentCount: dMap.get(String(h._id)) || 0,
+        })
       ),
     });
   } catch (error) {
